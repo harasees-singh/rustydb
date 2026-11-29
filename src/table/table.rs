@@ -1,3 +1,4 @@
+use std::cmp::Ordering;
 use crate::comparator::bytewise::BytewiseComparator;
 use crate::env::RandomAccessFile;
 use crate::error::Result;
@@ -128,6 +129,11 @@ impl Table {
         let mut index_iter = self.index_block.iter(self.opts.comparator.clone());
         index_iter.seek(key);
 
+        if !index_iter.valid() {
+            index_iter.status()?;
+            return Ok(None);
+        }
+
         if index_iter.valid() {
             let block_handle = BlockHandle::decode_from(&mut index_iter.value())?;
 
@@ -146,7 +152,11 @@ impl Table {
             let mut block_iter = block.iter(self.opts.comparator.clone());
             block_iter.seek(key);
 
-            if block_iter.valid() && block_iter.key() == key {
+            if !block_iter.valid() {
+                block_iter.status()?;
+                return Ok(None);
+            }
+            if self.opts.comparator.compare(block_iter.key(), key) == Ordering::Equal {
                 return Ok(Some(block_iter.value().to_vec()));
             }
         }
