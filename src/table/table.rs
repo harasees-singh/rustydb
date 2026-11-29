@@ -1,10 +1,11 @@
-use crate::Error;
+use crate::comparator::bytewise::BytewiseComparator;
 use crate::env::RandomAccessFile;
 use crate::error::Result;
 use crate::iterator::traits::Cursor;
 use crate::table::block::block::{Block, BlockIter};
+use crate::table::filter_block::filter_meta_key;
 use crate::table::filter_block::reader::FilterBlockReader;
-use crate::table::format::{BlockHandle, FOOTER_ENCODED_LENGTH, Footer, TABLE_MAGIC_NUMBER};
+use crate::table::format::{BlockHandle, Footer, read_block};
 use crate::table::options::TableOptions;
 use std::sync::Arc;
 
@@ -91,47 +92,18 @@ impl Table {
         file: Arc<dyn RandomAccessFile>,
         file_size: u64,
     ) -> Result<Table> {
-        let mut footer_bytes: Vec<u8> = vec![0; FOOTER_ENCODED_LENGTH];
-        file.read_exact_at(file_size - FOOTER_ENCODED_LENGTH as u64, &mut footer_bytes)?;
+        let footer = Footer::read_from(file.as_ref(), file_size)?;
 
-        let footer = Footer::decode_from(&mut footer_bytes.as_slice())?;
+        let index_bytes = read_block(file.as_ref(), footer.index_handle, opts.verify_checksums)?;
+        let index_block = Arc::new(Block::new(index_bytes)?);
 
-        let index_handle = footer.index_handle;
-        let metaindex_handle = footer.metaindex_handle;
-
-        let mut index_block_data: Vec<u8> = vec![0; index_handle.size as usize];
-        file.read_exact_at(index_handle.offset, &mut index_block_data)?;
-
-        let mut metaindex_block_data: Vec<u8> = vec![0; metaindex_handle.size as usize];
-        file.read_exact_at(metaindex_handle.offset, &mut metaindex_block_data)?;
-
-        let index_block = Block::new(index_block_data)?;
-        let metaindex_block = Block::new(metaindex_block_data)?;
-
-        let mut filter: Option<FilterBlockReader> = None;
-
-        if let Some(p) = opts.filter_policy.clone() {
-            let mut metaindex_iter = Arc::new(metaindex_block).iter(opts.comparator.clone());
-            metaindex_iter.seek(p.name().as_bytes());
-
-            if metaindex_iter.valid() && metaindex_iter.key() == p.name().as_bytes() {
-                match BlockHandle::decode_from(&mut metaindex_iter.value()) {
-                    Ok(handle) => {
-                        let mut v: Vec<u8> = vec![0; handle.size as usize];
-
-                        if file.read_exact_at(handle.offset, &mut v).is_ok() {
-                            filter = Some(FilterBlockReader::new(p, v))
-                        }
-                    }
-                    Err(_) => {}
-                }
-            }
-        }
+        // Best effort: a problem here means no filter, not a failed open.
+        let filter = Self::read_filter(&opts, file.as_ref(), footer.metaindex_handle);
 
         Ok(Table {
             opts,
             file,
-            index_block: Arc::new(index_block),
+            index_block,
             filter,
         })
     }
@@ -191,7 +163,23 @@ impl Table {
         file: &dyn RandomAccessFile,
         metaindex_handle: BlockHandle,
     ) -> Option<FilterBlockReader> {
-        todo!()
+        // No policy: return before reading anything, the meta-index is not needed.
+        let policy = opts.filter_policy.as_ref()?;
+
+        let meta_bytes = read_block(file, metaindex_handle, opts.verify_checksums).ok()?;
+        let meta_block = Arc::new(Block::new(meta_bytes).ok()?);
+
+        let key = filter_meta_key(policy.as_ref());
+        let mut it = meta_block.iter(Arc::new(BytewiseComparator));
+        it.seek(key.as_bytes());
+        if !it.valid() || it.key() != key.as_bytes() {
+            return None; // the table has no filter written under this policy's name
+        }
+
+        let mut value = it.value();
+        let handle = BlockHandle::decode_from(&mut value).ok()?;
+        let filter_bytes = read_block(file, handle, opts.verify_checksums).ok()?;
+        Some(FilterBlockReader::new(Arc::clone(policy), filter_bytes))
     }
 }
 
