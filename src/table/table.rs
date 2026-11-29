@@ -124,7 +124,34 @@ impl Table {
     ///
     /// A key that is simply absent is `Ok(None)`, not an error.
     pub fn get(&self, key: &[u8]) -> Result<Option<Vec<u8>>> {
-        todo!()
+        // find correct block from index
+        let mut index_iter = self.index_block.iter(self.opts.comparator.clone());
+        index_iter.seek(key);
+
+        if index_iter.valid() {
+            let block_handle = BlockHandle::decode_from(&mut index_iter.value())?;
+
+            if let Some(filter_block_reader) = self.filter.as_ref()
+                && !filter_block_reader.key_may_match(block_handle.offset, key)
+            {
+                return Ok(None);
+            }
+
+            let block = Arc::new(Block::new(read_block(
+                self.file.as_ref(),
+                block_handle,
+                self.opts.verify_checksums,
+            )?)?);
+
+            let mut block_iter = block.iter(self.opts.comparator.clone());
+            block_iter.seek(key);
+
+            if block_iter.valid() && block_iter.key() == key {
+                return Ok(Some(block_iter.value().to_vec()));
+            }
+        }
+
+        Ok(None)
     }
 
     /// Reads and parses the data block that `handle` points at.
