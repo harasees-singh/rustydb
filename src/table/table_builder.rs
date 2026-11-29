@@ -289,7 +289,10 @@ impl TableBuilder {
     /// no filter. The footer needs a valid handle either way.
     ///
     /// The block is never compressed: it is far too small to gain anything.
-    fn write_meta_index_block(&mut self, filter_handle: Option<BlockHandle>) -> Result<BlockHandle> {
+    fn write_meta_index_block(
+        &mut self,
+        filter_handle: Option<BlockHandle>,
+    ) -> Result<BlockHandle> {
         // The keys are names, not user keys, so they use bytewise order and not
         // the table's comparator. The reader must use bytewise order here too.
         let mut meta_index = BlockBuilder::new(1, Arc::new(BytewiseComparator));
@@ -396,7 +399,12 @@ mod tests {
     /// `n` entries with increasing keys: `key-000000` => `value-0`, ...
     fn entries(n: usize) -> Vec<Entry> {
         (0..n)
-            .map(|i| (format!("key-{i:06}").into_bytes(), format!("value-{i}").into_bytes()))
+            .map(|i| {
+                (
+                    format!("key-{i:06}").into_bytes(),
+                    format!("value-{i}").into_bytes(),
+                )
+            })
             .collect()
     }
 
@@ -470,11 +478,17 @@ mod tests {
         }
 
         fn end_of_index(&self) -> u64 {
-            self.footer.index_handle.offset + self.footer.index_handle.size + BLOCK_TRAILER_SIZE as u64
+            self.footer.index_handle.offset
+                + self.footer.index_handle.size
+                + BLOCK_TRAILER_SIZE as u64
         }
     }
 
-    fn read_entries(raf: &MemRandomAccessFile, h: BlockHandle, cmp: &Arc<dyn Comparator>) -> Vec<Entry> {
+    fn read_entries(
+        raf: &MemRandomAccessFile,
+        h: BlockHandle,
+        cmp: &Arc<dyn Comparator>,
+    ) -> Vec<Entry> {
         let block = Arc::new(Block::new(read_block(raf, h, true).unwrap()).unwrap());
         let mut it = block.iter(Arc::clone(cmp));
         it.seek_to_first();
@@ -501,7 +515,13 @@ mod tests {
         }
         // the meta-index always uses bytewise order, whatever the table's comparator
         let meta = read_entries(&raf, footer.metaindex_handle, &bytewise());
-        ParsedTable { file, footer, index, blocks, meta }
+        ParsedTable {
+            file,
+            footer,
+            index,
+            blocks,
+            meta,
+        }
     }
 
     /// What every table must satisfy for a seek on the index to find the right
@@ -512,13 +532,25 @@ mod tests {
         let mut expected_offset = 0u64;
         for (i, ((sep, handle), block)) in t.index.iter().zip(&t.blocks).enumerate() {
             assert!(!block.is_empty(), "data block {i} is empty");
-            assert_eq!(handle.offset, expected_offset, "block {i} does not follow the previous one");
+            assert_eq!(
+                handle.offset, expected_offset,
+                "block {i} does not follow the previous one"
+            );
             expected_offset = handle.offset + handle.size + BLOCK_TRAILER_SIZE as u64;
 
             let last = &block.last().unwrap().0;
-            assert_ne!(cmp.compare(sep, last), Ordering::Less, "separator {i} is below its block's last key");
+            assert_ne!(
+                cmp.compare(sep, last),
+                Ordering::Less,
+                "separator {i} is below its block's last key"
+            );
             if let Some(next) = t.blocks.get(i + 1) {
-                assert_eq!(cmp.compare(last, &next[0].0), Ordering::Less, "blocks {i} and {} overlap", i + 1);
+                assert_eq!(
+                    cmp.compare(last, &next[0].0),
+                    Ordering::Less,
+                    "blocks {i} and {} overlap",
+                    i + 1
+                );
                 assert_eq!(
                     cmp.compare(sep, &next[0].0),
                     Ordering::Less,
@@ -526,7 +558,11 @@ mod tests {
                 );
             }
             if i > 0 {
-                assert_eq!(cmp.compare(&t.index[i - 1].0, sep), Ordering::Less, "index keys do not increase at {i}");
+                assert_eq!(
+                    cmp.compare(&t.index[i - 1].0, sep),
+                    Ordering::Less,
+                    "index keys do not increase at {i}"
+                );
             }
         }
     }
@@ -546,7 +582,10 @@ mod tests {
             let t = open(file, bytewise());
             assert!(t.index.is_empty(), "no data blocks, so no index entries");
             assert_eq!(t.meta.len(), usize::from(filter));
-            assert_eq!(t.end_of_index() + FOOTER_ENCODED_LENGTH as u64, t.file.len() as u64);
+            assert_eq!(
+                t.end_of_index() + FOOTER_ENCODED_LENGTH as u64,
+                t.file.len() as u64
+            );
         }
     }
 
@@ -570,7 +609,11 @@ mod tests {
             let (file, size) = build(opts(256, filter), &es);
             assert_eq!(size, file.len() as u64);
             let t = open(file, bytewise());
-            assert!(t.index.len() > 20, "expected many blocks, got {}", t.index.len());
+            assert!(
+                t.index.len() > 20,
+                "expected many blocks, got {}",
+                t.index.len()
+            );
             assert_eq!(t.all_entries(), es);
             assert_invariants_for_bytewise(&t);
         }
@@ -587,12 +630,19 @@ mod tests {
 
         let after_data = t.index.last().map(|(_, h)| h.offset + h.size + 5).unwrap();
         let filter = t.filter_handle().expect("a filter was configured");
-        assert_eq!(filter.offset, after_data, "the filter block follows the last data block");
+        assert_eq!(
+            filter.offset, after_data,
+            "the filter block follows the last data block"
+        );
         let after_filter = filter.offset + filter.size + 5;
         assert_eq!(t.footer.metaindex_handle.offset, after_filter);
         let after_meta = t.footer.metaindex_handle.offset + t.footer.metaindex_handle.size + 5;
         assert_eq!(t.footer.index_handle.offset, after_meta);
-        assert_eq!(t.end_of_index() + 40, t.file.len() as u64, "the footer is the last 40 bytes");
+        assert_eq!(
+            t.end_of_index() + 40,
+            t.file.len() as u64,
+            "the footer is the last 40 bytes"
+        );
     }
 
     // ---- block size ----------------------------------------------------------
@@ -603,8 +653,16 @@ mod tests {
         let t = open(file, bytewise());
         let (last, rest) = t.index.split_last().unwrap();
         for (i, (_, h)) in rest.iter().enumerate() {
-            assert!(h.size >= 256, "block {i} was flushed early: {} bytes", h.size);
-            assert!(h.size < 256 + 40, "block {i} grew too far past block_size: {} bytes", h.size);
+            assert!(
+                h.size >= 256,
+                "block {i} was flushed early: {} bytes",
+                h.size
+            );
+            assert!(
+                h.size < 256 + 40,
+                "block {i} grew too far past block_size: {} bytes",
+                h.size
+            );
         }
         assert!(last.1.size > 0);
     }
@@ -627,8 +685,16 @@ mod tests {
         let (file, _) = build(opts(64, true), &es);
         let t = open(file, bytewise());
         assert_eq!(t.all_entries(), es);
-        let block = t.blocks.iter().find(|b| b.iter().any(|e| e.1.len() == 1000)).unwrap();
-        assert_eq!(block.last().unwrap().1.len(), 1000, "the big entry should end its block");
+        let block = t
+            .blocks
+            .iter()
+            .find(|b| b.iter().any(|e| e.1.len() == 1000))
+            .unwrap();
+        assert_eq!(
+            block.last().unwrap().1.len(),
+            1000,
+            "the big entry should end its block"
+        );
         assert_invariants_for_bytewise(&t);
     }
 
@@ -644,7 +710,10 @@ mod tests {
             assert_eq!(restart_count(&t.raw_block(*h)), block.len().div_ceil(4));
         }
         // the index block uses interval 1, whatever the options say
-        assert_eq!(restart_count(&t.raw_block(t.footer.index_handle)), t.index.len());
+        assert_eq!(
+            restart_count(&t.raw_block(t.footer.index_handle)),
+            t.index.len()
+        );
     }
 
     #[test]
@@ -652,7 +721,9 @@ mod tests {
         let mut o = opts(4096, true);
         o.restart_interval = 0;
         let file = Box::new(MemWritableFile::new(Arc::new(Mutex::new(Vec::new()))));
-        let err = TableBuilder::new(o, file).err().expect("restart_interval 0 must be rejected");
+        let err = TableBuilder::new(o, file)
+            .err()
+            .expect("restart_interval 0 must be rejected");
         assert!(err.is_invalid_argument());
     }
 
@@ -695,11 +766,19 @@ mod tests {
         let (file, _) = build(opts(512, true), &entries(2000));
         let t = open(file, bytewise());
         let r = filter_reader(&t);
-        let slots: std::collections::BTreeSet<u64> = t.index.iter().map(|(_, h)| h.offset >> 11).collect();
-        assert!(slots.len() > 10, "the test needs a table that spans many filter slots");
+        let slots: std::collections::BTreeSet<u64> =
+            t.index.iter().map(|(_, h)| h.offset >> 11).collect();
+        assert!(
+            slots.len() > 10,
+            "the test needs a table that spans many filter slots"
+        );
         for ((_, h), block) in t.index.iter().zip(&t.blocks) {
             for (key, _) in block {
-                assert!(r.key_may_match(h.offset, key), "filter lost {:?}", String::from_utf8_lossy(key));
+                assert!(
+                    r.key_may_match(h.offset, key),
+                    "filter lost {:?}",
+                    String::from_utf8_lossy(key)
+                );
             }
         }
     }
@@ -716,7 +795,10 @@ mod tests {
                 false_positives += 1;
             }
         }
-        assert!(false_positives <= 40, "{false_positives} of 2000 absent keys matched");
+        assert!(
+            false_positives <= 40,
+            "{false_positives} of 2000 absent keys matched"
+        );
     }
 
     #[test]
@@ -727,7 +809,11 @@ mod tests {
         assert_eq!(t.meta[0].0, b"filter.BLOOM_FILTER_POLICY");
         let h = t.filter_handle().unwrap();
         assert!(h.size > 5);
-        assert_eq!(t.raw_block(h).last().copied(), Some(11), "the filter block ends with base_lg");
+        assert_eq!(
+            t.raw_block(h).last().copied(),
+            Some(11),
+            "the filter block ends with base_lg"
+        );
     }
 
     #[test]
@@ -755,8 +841,14 @@ mod tests {
         tb.add(b"b", b"1").unwrap();
         let before = data.lock().unwrap().len();
 
-        assert!(tb.add(b"a", b"x").unwrap_err().is_invalid_argument(), "smaller key");
-        assert!(tb.add(b"b", b"x").unwrap_err().is_invalid_argument(), "duplicate key");
+        assert!(
+            tb.add(b"a", b"x").unwrap_err().is_invalid_argument(),
+            "smaller key"
+        );
+        assert!(
+            tb.add(b"b", b"x").unwrap_err().is_invalid_argument(),
+            "duplicate key"
+        );
         assert_eq!(tb.num_entries(), 1);
         assert_eq!(data.lock().unwrap().len(), before);
 
@@ -764,7 +856,13 @@ mod tests {
         tb.add(b"c", b"2").unwrap();
         tb.finish().unwrap();
         let t = open(data.lock().unwrap().clone(), bytewise());
-        assert_eq!(t.all_entries(), vec![(b"b".to_vec(), b"1".to_vec()), (b"c".to_vec(), b"2".to_vec())]);
+        assert_eq!(
+            t.all_entries(),
+            vec![
+                (b"b".to_vec(), b"1".to_vec()),
+                (b"c".to_vec(), b"2".to_vec())
+            ]
+        );
     }
 
     #[test]
@@ -775,7 +873,10 @@ mod tests {
         assert!(tb.add(b"", b"again").unwrap_err().is_invalid_argument());
         tb.finish().unwrap();
         let t = open(data.lock().unwrap().clone(), bytewise());
-        assert_eq!(t.all_entries(), vec![(vec![], b"zero".to_vec()), (b"a".to_vec(), b"one".to_vec())]);
+        assert_eq!(
+            t.all_entries(),
+            vec![(vec![], b"zero".to_vec()), (b"a".to_vec(), b"one".to_vec())]
+        );
         assert!(filter_reader(&t).key_may_match(0, b""));
     }
 
@@ -818,7 +919,10 @@ mod tests {
         }
         assert!(previous > 0, "some blocks should have been flushed");
         let total = tb.finish().unwrap();
-        assert!(total > previous, "the filter, index and footer come after the data blocks");
+        assert!(
+            total > previous,
+            "the filter, index and footer come after the data blocks"
+        );
         assert_eq!(total, data.lock().unwrap().len() as u64);
     }
 
@@ -847,7 +951,10 @@ mod tests {
             "test.strict"
         }
         fn find_shortest_separator(&self, start: &mut Vec<u8>, limit: &[u8]) {
-            assert!(start.as_slice() < limit, "find_shortest_separator called with start >= limit");
+            assert!(
+                start.as_slice() < limit,
+                "find_shortest_separator called with start >= limit"
+            );
         }
     }
 
@@ -856,7 +963,12 @@ mod tests {
         let mut o = opts(128, false);
         o.comparator = Arc::new(ReverseCmp);
         let es: Vec<Entry> = (0..300)
-            .map(|i| (format!("key-{:06}", 999_999 - i).into_bytes(), b"v".to_vec()))
+            .map(|i| {
+                (
+                    format!("key-{:06}", 999_999 - i).into_bytes(),
+                    b"v".to_vec(),
+                )
+            })
             .collect();
         let (file, _) = build(o, &es);
         let t = open(file, Arc::new(ReverseCmp));
@@ -900,7 +1012,10 @@ mod tests {
         fn append(&mut self, d: &[u8]) -> Result<()> {
             let n = self.appends.fetch_add(1, AtomicOrdering::SeqCst) + 1;
             if n == self.fail_at {
-                return Err(Error::io("append", std::io::Error::new(std::io::ErrorKind::Other, "injected failure")));
+                return Err(Error::io(
+                    "append",
+                    std::io::Error::new(std::io::ErrorKind::Other, "injected failure"),
+                ));
             }
             self.data.lock().unwrap().extend_from_slice(d);
             Ok(())
@@ -921,7 +1036,11 @@ mod tests {
     fn build_with_failure(fail_at: usize, es: &[Entry]) -> (Result<u64>, Vec<u8>, usize) {
         let data = Arc::new(Mutex::new(Vec::new()));
         let appends = Arc::new(AtomicUsize::new(0));
-        let file = FailAt { data: Arc::clone(&data), appends: Arc::clone(&appends), fail_at };
+        let file = FailAt {
+            data: Arc::clone(&data),
+            appends: Arc::clone(&appends),
+            fail_at,
+        };
         let mut tb = TableBuilder::new(opts(128, true), Box::new(file)).unwrap();
 
         let mut first_error = None;
@@ -934,7 +1053,9 @@ mod tests {
         let result = match first_error {
             Some(e) => {
                 // a poisoned builder must refuse to finish, with the same kind of error
-                let finish_error = tb.finish().expect_err("finish must fail after a failed add");
+                let finish_error = tb
+                    .finish()
+                    .expect_err("finish must fail after a failed add");
                 assert_eq!(finish_error.is_io_error(), e.is_io_error());
                 Err(e)
             }
@@ -945,19 +1066,33 @@ mod tests {
     }
 
     fn is_a_table(bytes: &[u8]) -> bool {
-        Footer::read_from(&MemRandomAccessFile::new(bytes.to_vec()), bytes.len() as u64).is_ok()
+        Footer::read_from(
+            &MemRandomAccessFile::new(bytes.to_vec()),
+            bytes.len() as u64,
+        )
+        .is_ok()
     }
 
     #[test]
     fn a_write_error_poisons_the_builder() {
         let data = Arc::new(Mutex::new(Vec::new()));
-        let file = FailAt { data: Arc::clone(&data), appends: Arc::new(AtomicUsize::new(0)), fail_at: 1 };
+        let file = FailAt {
+            data: Arc::clone(&data),
+            appends: Arc::new(AtomicUsize::new(0)),
+            fail_at: 1,
+        };
         let mut o = opts(8, true);
         o.block_size = 8;
         let mut tb = TableBuilder::new(o, Box::new(file)).unwrap();
 
-        assert!(tb.add(b"aaaa", b"vvvvvvvv").unwrap_err().is_io_error(), "the flush fails");
-        assert!(tb.add(b"bbbb", b"vvvvvvvv").unwrap_err().is_io_error(), "later calls return it too");
+        assert!(
+            tb.add(b"aaaa", b"vvvvvvvv").unwrap_err().is_io_error(),
+            "the flush fails"
+        );
+        assert!(
+            tb.add(b"bbbb", b"vvvvvvvv").unwrap_err().is_io_error(),
+            "later calls return it too"
+        );
         assert!(tb.finish().unwrap_err().is_io_error());
         assert!(!is_a_table(&data.lock().unwrap()));
     }
@@ -968,13 +1103,20 @@ mod tests {
         let (ok, bytes, total_appends) = build_with_failure(usize::MAX, &es);
         assert_eq!(ok.unwrap(), bytes.len() as u64);
         assert!(is_a_table(&bytes));
-        assert!(total_appends > 10, "expected data blocks, filter, meta-index, index and footer");
+        assert!(
+            total_appends > 10,
+            "expected data blocks, filter, meta-index, index and footer"
+        );
 
         for fail_at in 1..=total_appends {
             let (result, bytes, _) = build_with_failure(fail_at, &es);
-            let err = result.expect_err(&format!("append {fail_at} failed but the build succeeded"));
+            let err =
+                result.expect_err(&format!("append {fail_at} failed but the build succeeded"));
             assert!(err.is_io_error(), "append {fail_at}");
-            assert!(!is_a_table(&bytes), "append {fail_at} failed but the file looks like a table");
+            assert!(
+                !is_a_table(&bytes),
+                "append {fail_at} failed but the file looks like a table"
+            );
         }
     }
 
@@ -987,7 +1129,11 @@ mod tests {
         let written = data.lock().unwrap().len();
         assert!(written > 0, "some data blocks were already flushed");
         tb.abandon();
-        assert_eq!(data.lock().unwrap().len(), written, "abandon writes nothing more");
+        assert_eq!(
+            data.lock().unwrap().len(),
+            written,
+            "abandon writes nothing more"
+        );
         assert!(!is_a_table(&data.lock().unwrap()));
     }
 }

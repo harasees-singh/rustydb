@@ -1,8 +1,10 @@
+use crate::Error;
 use crate::env::RandomAccessFile;
 use crate::error::Result;
+use crate::iterator::traits::Cursor;
 use crate::table::block::block::{Block, BlockIter};
 use crate::table::filter_block::reader::FilterBlockReader;
-use crate::table::format::BlockHandle;
+use crate::table::format::{BlockHandle, FOOTER_ENCODED_LENGTH, Footer, TABLE_MAGIC_NUMBER};
 use crate::table::options::TableOptions;
 use std::sync::Arc;
 
@@ -73,7 +75,7 @@ impl Table {
     /// Checksums are verified while reading if `opts.verify_checksums` is set.
     ///
     /// The index is required, and a damaged one fails the open. The filter is
-    /// an optimisation, so a problem in step 3 (a damaged or unreadable
+    /// an optimization, so a problem in step 3 (a damaged or unreadable
     /// meta-index or filter block, an undecodable handle) does not fail the
     /// open: the table is opened with no filter, and lookups are just slower.
     /// This matches LevelDB, which ignores errors in the meta blocks.
@@ -84,8 +86,54 @@ impl Table {
     ///   index block fails its checksum or does not parse.
     /// - [`Error::Io`](crate::Error::Io) if reading the footer or the index
     ///   fails.
-    pub fn open(opts: TableOptions, file: Arc<dyn RandomAccessFile>, file_size: u64) -> Result<Table> {
-        todo!()
+    pub fn open(
+        opts: TableOptions,
+        file: Arc<dyn RandomAccessFile>,
+        file_size: u64,
+    ) -> Result<Table> {
+        let mut footer_bytes: Vec<u8> = vec![0; FOOTER_ENCODED_LENGTH];
+        file.read_exact_at(file_size - FOOTER_ENCODED_LENGTH as u64, &mut footer_bytes)?;
+
+        let footer = Footer::decode_from(&mut footer_bytes.as_slice())?;
+
+        let index_handle = footer.index_handle;
+        let metaindex_handle = footer.metaindex_handle;
+
+        let mut index_block_data: Vec<u8> = vec![0; index_handle.size as usize];
+        file.read_exact_at(index_handle.offset, &mut index_block_data)?;
+
+        let mut metaindex_block_data: Vec<u8> = vec![0; metaindex_handle.size as usize];
+        file.read_exact_at(metaindex_handle.offset, &mut metaindex_block_data)?;
+
+        let index_block = Block::new(index_block_data)?;
+        let metaindex_block = Block::new(metaindex_block_data)?;
+
+        let mut filter: Option<FilterBlockReader> = None;
+
+        if let Some(p) = opts.filter_policy.clone() {
+            let mut metaindex_iter = Arc::new(metaindex_block).iter(opts.comparator.clone());
+            metaindex_iter.seek(p.name().as_bytes());
+
+            if metaindex_iter.valid() && metaindex_iter.key() == p.name().as_bytes() {
+                match BlockHandle::decode_from(&mut metaindex_iter.value()) {
+                    Ok(handle) => {
+                        let mut v: Vec<u8> = vec![0; handle.size as usize];
+
+                        if file.read_exact_at(handle.offset, &mut v).is_ok() {
+                            filter = Some(FilterBlockReader::new(p, v))
+                        }
+                    }
+                    Err(_) => {}
+                }
+            }
+        }
+
+        Ok(Table {
+            opts,
+            file,
+            index_block: Arc::new(index_block),
+            filter,
+        })
     }
 
     /// Returns the value stored under exactly `key`, or `None` if the table has
