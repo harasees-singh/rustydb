@@ -7,6 +7,7 @@ use crate::table::filter_block::filter_meta_key;
 use crate::table::filter_block::reader::FilterBlockReader;
 use crate::table::format::{BlockHandle, Footer, read_block};
 use crate::table::options::TableOptions;
+use crate::table::two_level_iterator::TwoLevelIterator;
 use std::cmp::Ordering;
 use std::sync::Arc;
 
@@ -181,13 +182,6 @@ impl Table {
         self.index_block.iter(Arc::clone(&self.opts.comparator))
     }
 
-    /// Whether the table has a filter that lookups will consult. For tests and
-    /// diagnostics.
-    #[cfg(test)]
-    pub(crate) fn has_filter(&self) -> bool {
-        self.filter.is_some()
-    }
-
     /// The meta-index step of [`open`](Self::open), as a function of its own
     /// because it is best effort: every failure becomes `None`.
     ///
@@ -216,6 +210,25 @@ impl Table {
         let handle = BlockHandle::decode_from(&mut value).ok()?;
         let filter_bytes = read_block(file, handle, opts.verify_checksums).ok()?;
         Some(FilterBlockReader::new(Arc::clone(policy), filter_bytes))
+    }
+
+    /// A cursor over every entry of the table, in the comparator's order.
+    pub fn iter(self: &Arc<Self>) -> TwoLevelIterator {
+        TwoLevelIterator::new(Arc::clone(self))
+    }
+
+    /// The data block at `handle` as a cursor: `read_data_block` + `Block::iter`.
+    pub(crate) fn data_iter(&self, handle: BlockHandle) -> Result<BlockIter> {
+        let data_block = self.read_data_block(handle);
+
+        data_block.map(|d| d.iter(self.opts.comparator.clone()))
+    }
+
+    /// Whether the table has a filter that lookups will consult. For tests and
+    /// diagnostics.
+    #[cfg(test)]
+    pub(crate) fn has_filter(&self) -> bool {
+        self.filter.is_some()
     }
 }
 
