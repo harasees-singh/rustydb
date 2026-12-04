@@ -63,6 +63,7 @@ pub struct Table {
     /// `None` if the options have no filter policy, or the table has no filter
     /// for it, or the filter block could not be read.
     filter: Option<FilterBlockReader>,
+    cache_id: u64
 }
 
 impl Table {
@@ -101,12 +102,17 @@ impl Table {
 
         // Best effort: a problem here means no filter, not a failed open.
         let filter = Self::read_filter(&opts, file.as_ref(), footer.metaindex_handle);
+        let mut cache_id = 0u64;
+        if let Some(cache) = &opts.block_cache {
+            cache_id = cache.new_id();
+        }
 
         Ok(Table {
             opts,
             file,
             index_block,
             filter,
+            cache_id
         })
     }
 
