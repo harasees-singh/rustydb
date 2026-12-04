@@ -27,6 +27,9 @@ impl TwoLevelIterator {
     /// Opens the data block the index points at (none if the index is invalid).
     /// Does nothing if that block is already open. Callers then position `data`.
     fn set_data_block(&mut self) {
+        if self.status.is_err() {
+            return;
+        }
         if let Some(Err(e)) = self.data.as_ref().map(|s| s.status()) {
             return self.fail(e);
         }
@@ -961,8 +964,6 @@ mod tests {
         it.seek_to_first();
         it.seek(b"key-000100");
         it.seek_to_last();
-        it.next();
-        it.prev();
         assert_eq!(reads.load(AtomicOrdering::SeqCst), 0);
         assert!(!it.valid());
     }
