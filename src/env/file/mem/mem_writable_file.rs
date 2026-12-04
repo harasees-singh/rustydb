@@ -55,7 +55,7 @@ impl WritableFile for MemWritableFile {
 mod tests {
     use super::*;
     use crate::env::RandomAccessFile;
-    use crate::env::file::mem_random_access_file::MemRandomAccessFile;
+    use crate::env::file::mem::mem_random_access_file::MemRandomAccessFile;
     use std::thread;
 
     type Shared = Arc<Mutex<Vec<u8>>>;

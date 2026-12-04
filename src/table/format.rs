@@ -359,8 +359,8 @@ fn trailer_crc(stored: &[u8], type_byte: u8) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::env::file::mem_random_access_file::MemRandomAccessFile;
-    use crate::env::file::mem_writable_file::MemWritableFile;
+    use crate::env::file::mem::mem_random_access_file::MemRandomAccessFile;
+    use crate::env::file::mem::mem_writable_file::MemWritableFile;
     use std::sync::{Arc, Mutex};
 
     fn new_sink() -> (Arc<Mutex<Vec<u8>>>, MemWritableFile) {

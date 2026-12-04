@@ -261,8 +261,8 @@ impl Table {
 mod tests {
     use super::*;
     use crate::comparator::Comparator;
-    use crate::env::file::mem_random_access_file::MemRandomAccessFile;
-    use crate::env::file::mem_writable_file::MemWritableFile;
+    use crate::env::file::mem::mem_random_access_file::MemRandomAccessFile;
+    use crate::env::file::mem::mem_writable_file::MemWritableFile;
     use crate::error::Error;
     use crate::filter::traits::FilterPolicy;
     use crate::table::table_builder::TableBuilder;

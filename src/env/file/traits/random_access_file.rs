@@ -14,7 +14,7 @@
 /// once and never modified in place.
 ///
 /// # Implementing it
-/// The real implementation wraps a `std::fs::File`. A `Vec<u8>` version lets
+/// The real implementation wraps a `std::posix::File`. A `Vec<u8>` version lets
 /// tests and benchmarks run without touching the disk.
 pub trait RandomAccessFile: Send + Sync {
     /// Reads up to `buf.len()` bytes starting at byte `offset` and returns how

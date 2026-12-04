@@ -172,8 +172,8 @@ mod tests {
     use crate::comparator::Comparator;
     use crate::comparator::bytewise::BytewiseComparator;
     use crate::env::RandomAccessFile;
-    use crate::env::file::mem_random_access_file::MemRandomAccessFile;
-    use crate::env::file::mem_writable_file::MemWritableFile;
+    use crate::env::file::mem::mem_random_access_file::MemRandomAccessFile;
+    use crate::env::file::mem::mem_writable_file::MemWritableFile;
     use crate::table::options::TableOptions;
     use crate::table::table_builder::TableBuilder;
     use std::cmp::Ordering;

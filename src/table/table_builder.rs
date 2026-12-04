@@ -382,8 +382,8 @@ fn write_block_and_advance(
 mod tests {
     use super::*;
     use crate::comparator::Comparator;
-    use crate::env::file::mem_random_access_file::MemRandomAccessFile;
-    use crate::env::file::mem_writable_file::MemWritableFile;
+    use crate::env::file::mem::mem_random_access_file::MemRandomAccessFile;
+    use crate::env::file::mem::mem_writable_file::MemWritableFile;
     use crate::filter::bloom::BloomFilterPolicy;
     use crate::iterator::traits::Cursor;
     use crate::table::block::block::Block;
