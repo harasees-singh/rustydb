@@ -1,11 +1,11 @@
+use crate::cache::Cache;
 use crate::comparator::Comparator;
 use crate::comparator::bytewise::BytewiseComparator;
 use crate::compression::CompressionType;
 use crate::filter::bloom::BloomFilterPolicy;
 use crate::filter::traits::FilterPolicy;
-use std::sync::Arc;
-use crate::cache::Cache;
 use crate::table::block::block::Block;
+use std::sync::Arc;
 
 #[derive(Clone)]
 pub struct TableOptions {
@@ -16,6 +16,7 @@ pub struct TableOptions {
     pub restart_interval: usize,
     pub compression: CompressionType,
     pub verify_checksums: bool,
+    pub fill_cache: bool
 }
 
 impl TableOptions {
@@ -28,6 +29,7 @@ impl TableOptions {
             restart_interval: 16,
             compression: CompressionType::None,
             verify_checksums: true,
+            fill_cache: true
         }
     }
 }

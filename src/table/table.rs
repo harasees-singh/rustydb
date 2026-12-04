@@ -6,7 +6,7 @@ use crate::table::block::block::{Block, BlockIter};
 use crate::table::filter_block::filter_meta_key;
 use crate::table::filter_block::reader::FilterBlockReader;
 use crate::table::format::{BlockHandle, Footer, read_block};
-use crate::table::options::TableOptions;
+use crate::table::options::{BlockCacheKey, TableOptions};
 use crate::table::two_level_iterator::TwoLevelIterator;
 use std::cmp::Ordering;
 use std::sync::Arc;
@@ -63,7 +63,7 @@ pub struct Table {
     /// `None` if the options have no filter policy, or the table has no filter
     /// for it, or the filter block could not be read.
     filter: Option<FilterBlockReader>,
-    cache_id: u64
+    cache_id: u64,
 }
 
 impl Table {
@@ -112,7 +112,7 @@ impl Table {
             file,
             index_block,
             filter,
-            cache_id
+            cache_id,
         })
     }
 
@@ -175,11 +175,30 @@ impl Table {
     /// [`Error::Io`](crate::Error::Io), as for [`read_block`](crate::table::format::read_block),
     /// and `Corruption` if the bytes do not form a valid block.
     pub(crate) fn read_data_block(&self, handle: BlockHandle) -> Result<Arc<Block>> {
-        Ok(Arc::new(Block::new(read_block(
+        // try reading from cache, in case of miss read from file
+        let block_cache_key = BlockCacheKey {
+            cache_id: self.cache_id,
+            offset: handle.offset,
+        };
+        if let Some(cache) = &self.opts.block_cache {
+            let block = cache.get(&block_cache_key);
+            if let Some(block) = block {
+                return Ok(block);
+            }
+        }
+
+        let block = Block::new(read_block(
             self.file.as_ref(),
             handle,
             self.opts.verify_checksums,
-        )?)?))
+        )?)?;
+
+        if self.opts.fill_cache && let Some(cache) = &self.opts.block_cache {
+            let charge = block.size();
+            Ok(cache.insert(block_cache_key, block, charge))
+        } else {
+            Ok(Arc::new(block))
+        }
     }
 
     /// A cursor over the index block: each key is a separator, each value an
